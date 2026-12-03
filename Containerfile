@@ -50,4 +50,6 @@ RUN curl -fsSL https://raw.githubusercontent.com/backnotprop/plannotator/main/sc
     && rm /tmp/sb-install-plannotator.sh \
     && plannotator --version
 
+RUN npm install --ignore-scripts --prefix "$HOME/.local/share/sb-plugins" @plannotator/opencode@latest
+
 CMD ["/bin/zsh"]

@@ -161,9 +161,20 @@ sb --plannotator -- plannotator annotate README.md
 ```
 
 Open the URL that Plannotator prints in your host browser. The group forwards
-the review port to your host's loopback address. You can also select the group
-with an agent, such as `sb --opencode --plannotator`. To set up plan review
-inside an agent, follow the [Plannotator setup instructions](https://github.com/backnotprop/plannotator#install).
+the review port to your host's loopback address.
+
+The image also bundles the OpenCode 2 plugin. In the host's
+`~/.config/opencode/opencode.json` or `opencode.jsonc`, add this path to
+`plugins`. If the array already contains `@plannotator/opencode@latest`,
+replace that entry with the path:
+
+```json
+"plugins": ["/home/fabien/.local/share/sb-plugins/node_modules/@plannotator/opencode"]
+```
+
+Run `sb --opencode --plannotator` and use the `plan` agent. OpenCode loads
+the plugin from the image without contacting npm. For other agents, see the
+[Plannotator setup instructions](https://github.com/backnotprop/plannotator#install).
 
 ## Known limitations (msb 0.8.1)
 
