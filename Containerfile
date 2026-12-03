@@ -20,6 +20,7 @@ RUN --mount=type=cache,id=pacman-pkg,target=/var/cache/pacman/pkg,sharing=locked
     npm \
     nvim \
     ripgrep \
+    socat \
     starship \
     sudo \
     zsh \
