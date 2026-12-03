@@ -58,6 +58,11 @@ class AllowlistTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(SystemExit):
                 self.load_config(f"[default]\nallowlist = {value}\n")
 
+    def test_configuration_rejects_invalid_host_loopback_ports(self):
+        for value in ('"39457"', "39457", '["39457"]', "[true]", "[0]", "[65536]", "[1.5]"):
+            with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "host_loopback_ports"):
+                self.load_config(f"[default]\nhost_loopback_ports = {value}\n")
+
     def test_lists_merge_from_default_includes_and_selected_groups(self):
         groups = self.load_config("""
 [default]
@@ -113,9 +118,53 @@ host_ports = [1869]
 image = "test"
 [restricted]
 allowlist = []
+host_loopback_ports = [39457]
 """)
         self.assertNotIn("--net-default-egress", command)
         self.assertNotIn("--net-rule", command)
+        self.assertNotIn("--", command)
+
+    def test_host_loopback_ports_merge_and_wrap_configured_command(self):
+        command = self.debug_command("""
+[default]
+image = "test"
+allowlist = []
+host_ports = [1869, 39457]
+host_loopback_ports = [39457]
+command = 'exec agent "arg with spaces"'
+[mcp]
+host_loopback_ports = [39457, 39458]
+""", "--mcp")
+        start = command.index("--net-default-egress")
+        guest = command.index("--")
+        self.assertEqual(command[start:guest], [
+            "--net-default-egress", "deny",
+            "--net-rule", "allow@host:tcp:1869",
+            "--net-rule", "allow@host:tcp:39457",
+            "--net-rule", "allow@host:tcp:39458",
+            "test",
+        ])
+        self.assertEqual(command[guest + 1:guest + 3], ["sh", "-c"])
+        self.assertEqual(command[guest + 5:], [
+            "39457", "39458", "--", "sh", "-c", 'exec agent "arg with spaces"',
+        ])
+
+    def test_host_loopback_ports_wrap_cli_override_without_network_filtering(self):
+        command = self.debug_command("""
+[default]
+image = "test"
+allowlist = []
+host_loopback_ports = [39457]
+command = ["agent"]
+""", "--no-network-filter", "--", "printf", "%s", "$UNEXPANDED", "")
+        self.assertNotIn("--net-default-egress", command)
+        self.assertIn("allow@host:tcp:39457", command)
+        start = command.index("--")
+        self.assertEqual(command[start + 5:], ["39457", "--", "printf", "%s", "$UNEXPANDED", ""])
+
+    def test_host_loopback_ports_require_a_command(self):
+        with self.assertRaisesRegex(SystemExit, "host_loopback_ports requires a configured command"):
+            self.debug_command('[default]\nimage = "test"\nhost_loopback_ports = [39457]\n')
 
     def test_selected_group_enables_allowlist(self):
         command = self.debug_command("""

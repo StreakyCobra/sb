@@ -123,6 +123,27 @@ auto_create_mount_dirs = ["~/.local/share/sb/opencode"]
 The list applies to host paths. Paths outside the listed directories still
 require confirmation. `--debug` reports missing sources without creating them.
 
+### Host services
+
+`host_ports` allows the sandbox to connect to host TCP services at
+`host.microsandbox.internal`. For clients that need a loopback address, add
+`host_loopback_ports` to the group:
+
+```toml
+[mcp]
+host_ports = [1869, 64342]
+host_loopback_ports = [39457]
+```
+
+With `sb --mcp`, the sandbox can reach the host's port 39457 at
+`127.0.0.1:39457`. Each relay also adds the corresponding host access rule.
+The ports must be available on the sandbox's IPv4 loopback interface. Set a
+`command` in the configuration or pass one after `--`. `sb` starts the relays
+first and fails the launch if a relay can't bind. For other images, the guest
+needs `socat` and `ss` (from iproute2).
+
+### Guest commands
+
 Configured commands can be strings, evaluated by `sh -c` inside the sandbox:
 
 ```toml

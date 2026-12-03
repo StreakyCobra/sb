@@ -239,6 +239,12 @@ def check_mount_dirs(key, value):
         return f"'{key}' must be a list of non-empty directory paths"
 
 
+def check_host_loopback_ports(key, value):
+    if not (isinstance(value, list) and
+            all(type(port) is int and 1 <= port <= 65535 for port in value)):
+        return f"'{key}' must be a list of integer TCP ports from 1 to 65535"
+
+
 def check_random_ports(key, value):
     if not isinstance(value, list):
         return f"'{key}' must be a list of environment variable names"
@@ -268,6 +274,7 @@ KEYS = {
     "volumes": (LIST, None),
     "ports": (LIST, None),
     "host_ports": (LIST, None),
+    "host_loopback_ports": (LIST, check_host_loopback_ports),
     "args": (LIST, None),
     "allowlist": (LIST, check_allowlist),
     "random_ports": (LIST, check_random_ports),
@@ -422,13 +429,61 @@ def allowlist_flags(entries):
 def network_flags(settings, filtered):
     """Network policy flags; `filtered` applies the allowlist (a selected group set one)."""
     flags = allowlist_flags(settings["allowlist"]) if filtered else []
-    for port in settings["host_ports"]:
+    host_ports = map(str, settings["host_ports"] + settings["host_loopback_ports"])
+    for port in dict.fromkeys(host_ports):
         flags += ["--net-rule", f"allow@host:tcp:{port}"]
     if settings.get("tls_intercept"):
         flags += ["--tls-intercept"]
     if "net_strict" in settings:
         flags += [f"--net-strict={str(settings['net_strict']).lower()}"]
     return flags
+
+
+def host_loopback_command(ports, command):
+    """Start the relays in the guest before executing the requested command."""
+    if not command:
+        fail("host_loopback_ports requires a configured command or a command after --")
+
+    script = """\
+set -e
+for tool in socat ss; do
+    if ! command -v "$tool" >/dev/null; then
+        printf 'sb: host_loopback_ports requires %s in the sandbox\\n' "$tool" >&2
+        exit 1
+    fi
+done
+
+relays=
+trap '[ -z "$relays" ] || kill $relays 2>/dev/null || :' EXIT
+trap 'exit 1' HUP INT TERM
+while [ "$1" != "--" ]; do
+    port=$1
+    shift
+    # The relays live with the VM and must not hold the command's I/O open.
+    socat "TCP4-LISTEN:$port,bind=127.0.0.1,fork,reuseaddr" \\
+        "TCP:host.microsandbox.internal:$port" </dev/null >/dev/null 2>&1 &
+    pid=$!
+    relays="$relays $pid"
+
+    # Check ownership as well as the address. An existing listener isn't ours.
+    attempts=0
+    while :; do
+        listener=$(ss -H -ltnp "src 127.0.0.1:$port")
+        case "$listener" in
+            *"pid=$pid,"*) break ;;
+        esac
+        if ! kill -0 "$pid" 2>/dev/null || [ "$attempts" -ge 100 ]; then
+            printf 'sb: could not start TCP relay on 127.0.0.1:%s\\n' "$port" >&2
+            exit 1
+        fi
+        attempts=$((attempts + 1))
+        sleep 0.02
+    done
+done
+shift
+exec -- "$@"
+"""
+    return ["sh", "-c", script, "sb-host-loopback", *map(str, ports), "--", *command]
 
 
 def fixed_tcp_ports(specs):
@@ -449,15 +504,15 @@ def fixed_tcp_ports(specs):
     return ports
 
 
-def choose_random_ports(names, published_ports):
+def choose_random_ports(names, published_ports, *, guest_reserved=()):
     """Choose distinct high TCP ports without checking or reserving host sockets."""
     names = list(dict.fromkeys(names))
     if not names:
         return {}
-    excluded = fixed_tcp_ports(published_ports)
+    excluded = fixed_tcp_ports(published_ports).union(guest_reserved)
     candidates = [port for port in range(49152, 65536) if port not in excluded]
     if len(names) > len(candidates):
-        fail("not enough random TCP ports outside the fixed port mappings")
+        fail("not enough random TCP ports outside the fixed port mappings and loopback relays")
     return dict(zip(names, map(str, random.sample(candidates, len(names)))))
 
 
@@ -847,7 +902,8 @@ def build_command(args, groups, command, launch):
     if conflicts:
         fail(f"random port variable(s) already defined: {', '.join(sorted(conflicts))}")
 
-    random_ports = choose_random_ports(settings["random_ports"], settings["ports"])
+    loopback_ports = list(dict.fromkeys(settings["host_loopback_ports"]))
+    random_ports = choose_random_ports(settings["random_ports"], settings["ports"], guest_reserved=loopback_ports)
     os.environ.update(random_ports)  # Available to $${VAR} expansion in the configuration.
     settings["env"] |= random_ports
     for port in random_ports.values():
@@ -892,6 +948,8 @@ def build_command(args, groups, command, launch):
             command = ["sh", "-c", expand(configured_command)]
         else:
             command = [expand(part) for part in configured_command]
+    if loopback_ports:
+        command = host_loopback_command(loopback_ports, command)
     if command:
         cmd += ["--", *command]
     return cmd, settings["secrets"]

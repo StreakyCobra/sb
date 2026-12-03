@@ -51,6 +51,8 @@ secrets = { CHATGPT_ACCESS_TOKEN = { hosts = ["chatgpt.com"], headers = ["author
 
 [mcp]
 host_ports = [1869, 64342]
+# Allow a host service and relay it on the sandbox's 127.0.0.1 at the same port.
+# host_loopback_ports = [39457]
 
 [plannotator]
 env = { PLANNOTATOR_REMOTE = "1", PLANNOTATOR_BROWSER = "none" }

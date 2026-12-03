@@ -75,17 +75,20 @@ random_ports = ["SB_DIFIT_PORT", "_port2"]
             "99999:80",
         ]), {3000, 4000, 4001, 4002, 5000})
 
-    def test_choices_skip_fixed_tcp_ports(self):
+    def test_choices_skip_fixed_tcp_ports_and_guest_loopback_ports(self):
         def sample(candidates, count):
             self.assertNotIn(49152, candidates)
             self.assertNotIn(49153, candidates)
-            self.assertIn(49154, candidates)
+            self.assertNotIn(49154, candidates)
+            self.assertIn(49155, candidates)
             self.assertEqual(count, 1)
-            return [49154]
+            return [49155]
 
         with patch.object(sb.random, "sample", side_effect=sample):
-            values = sb.choose_random_ports(["SB_PORT"], ["127.0.0.1:49152-49153:80-81"])
-        self.assertEqual(values, {"SB_PORT": "49154"})
+            values = sb.choose_random_ports(
+                ["SB_PORT"], ["127.0.0.1:49152-49153:80-81"], guest_reserved=[49154],
+            )
+        self.assertEqual(values, {"SB_PORT": "49155"})
 
     def test_all_candidates_excluded_reports_an_error_without_sampling(self):
         with patch.object(sb.random, "sample") as sample:
