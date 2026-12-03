@@ -659,7 +659,8 @@ def pick_startup(project, names, preselect, groups, usage):
         buffer.cursor_position = len(buffer.text)
         buffer.selection_state.enter_shift_mode()
 
-    select_project_text()
+    if choices is None:
+        select_project_text()
 
     @keys.add(Keys.BracketedPaste, filter=project_focused)
     def paste_project(event):
@@ -740,7 +741,7 @@ def pick_startup(project, names, preselect, groups, usage):
             Label(lambda: f"Search: {query}" if query else "Type to search. Backspace clears the search."),
             choices,
         ]
-    layout = Layout(HSplit(rows), focused_element=project_field)
+    layout = Layout(HSplit(rows), focused_element=choices if choices is not None else project_field)
     style = Style.from_dict({"checkbox-selected": "reverse"})
     return Application(layout=layout, key_bindings=keys, style=style, erase_when_done=True).run()
 

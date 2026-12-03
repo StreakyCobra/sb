@@ -47,8 +47,9 @@ search, Enter to launch with the saved paths and groups, or Esc to cancel.
 You can add group flags or pass a command for this run. Projects saved before
 the launcher was added appear after you launch them once without `-i`.
 
-In a terminal, `sb` opens the startup picker with the project name selected.
-Type to replace the name. Press Tab to switch between the name and the groups.
+In a terminal, `sb` opens the startup picker ready to select groups.
+Press Tab to switch to the project name. Type to replace the name.
+If there are no optional groups, the picker starts with the project name selected.
 Press Enter to launch from either field.
 
 The picker selects the groups from the last launch with the same project
