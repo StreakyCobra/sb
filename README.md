@@ -100,6 +100,17 @@ paths. Secrets are read from `pass` (or the environment) and injected by msb on
 the way out: the sandbox only sees placeholders. See `example.toml` for the group
 syntax.
 
+Microsandbox gives `/` a 4 GiB writable layer by default. To give new
+sandboxes more space, add `root_disk` to `[default]` in `~/.config/sb/config.toml`:
+
+```toml
+root_disk = "16G"
+```
+
+A group can override this size. If `args` already passes `--root-disk`, remove
+that flag and its value before adding `root_disk`. To see the new size, start
+a new sandbox and run `df -h /` inside it.
+
 `sb` asks before it creates a missing mount source. To skip confirmation
 for a directory and its subdirectories, add `auto_create_mount_dirs` to
 `[default]` or to a group such as `[opencode]`:

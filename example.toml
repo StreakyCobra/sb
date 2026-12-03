@@ -4,6 +4,7 @@ command = ["zsh"]
 git_metadata = true
 cpus = 8
 memory = "16G"
+root_disk = "16G"
 env = { TERM = "foot-direct", COLORTERM = "truecolor", SB_SANDBOX = "msb" }
 volumes = [
   "sb-pacman:/var/cache/pacman/pkg",

@@ -277,6 +277,7 @@ KEYS = {
     "command": (VALUE, check_command),
     "cpus": (VALUE, None),
     "memory": (VALUE, None),
+    "root_disk": (VALUE, None),
     "git_metadata": (VALUE, None),
     "tls_intercept": (VALUE, check_bool),
     "net_strict": (VALUE, check_bool),
@@ -856,6 +857,8 @@ def build_command(args, groups, command, launch):
         flags += ["--cpus", str(settings["cpus"])]
     if "memory" in settings:
         flags += ["--memory", str(settings["memory"])]
+    if "root_disk" in settings:
+        flags += ["--root-disk", expand(settings["root_disk"])]
     mounts = paths.copy()
     if settings.get("git_metadata") and not launch.skip_cwd:
         mounts += [common for path in paths if os.path.isdir(path)
