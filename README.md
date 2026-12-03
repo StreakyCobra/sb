@@ -15,7 +15,7 @@ sudo pacman -S python-prompt_toolkit
 # msb, packaged with its matching libkrunfw
 (cd microsandbox-bundle && makepkg -si)
 
-# Image (rebuild with --no-cache to update Claude Code and opencode)
+# Image (rebuild with --no-cache to update the bundled tools)
 podman build -t localhost/sb . && podman save localhost/sb:latest | msb load
 
 # Composer and groups
@@ -145,6 +145,25 @@ format = "$all${env_var.SB_SANDBOX}$character"
 format = "[\\[$env_value\\]]($style) "
 style = "bold blue"
 ```
+
+## Plannotator
+
+The image includes [Plannotator](https://github.com/backnotprop/plannotator)
+for reviewing plans, documents, and code in a browser. The image installs the
+latest release with `--minimal`, which adds the CLI without setting up agent
+hooks, skills, or slash commands.
+
+If you already have an `sb` configuration, copy the `[plannotator]` group from
+`example.toml` into it.
+
+```bash
+sb --plannotator -- plannotator annotate README.md
+```
+
+Open the URL that Plannotator prints in your host browser. The group forwards
+the review port to your host's loopback address. You can also select the group
+with an agent, such as `sb --opencode --plannotator`. To set up plan review
+inside an agent, follow the [Plannotator setup instructions](https://github.com/backnotprop/plannotator#install).
 
 ## Known limitations (msb 0.8.1)
 

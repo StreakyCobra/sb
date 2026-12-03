@@ -52,6 +52,10 @@ secrets = { CHATGPT_ACCESS_TOKEN = { hosts = ["chatgpt.com"], headers = ["author
 [mcp]
 host_ports = [1869, 64342]
 
+[plannotator]
+env = { PLANNOTATOR_REMOTE = "1", PLANNOTATOR_BROWSER = "none" }
+random_ports = ["PLANNOTATOR_PORT"]
+
 # --------------------------------------------------------------------------- #
 # Authorized services                                                         #
 # --------------------------------------------------------------------------- #

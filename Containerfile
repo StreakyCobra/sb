@@ -45,4 +45,9 @@ RUN mkdir -p ~/.config ~/.cache ~/.local/{bin,share,state} ~/.codex \
     && CODEX_NON_INTERACTIVE=1 CODEX_HOME="$HOME/.local/share/codex-cli" sh /tmp/sb-install-codex.sh \
     && rm /tmp/sb-install-codex.sh
 
+RUN curl -fsSL https://raw.githubusercontent.com/backnotprop/plannotator/main/scripts/install.sh -o /tmp/sb-install-plannotator.sh \
+    && bash /tmp/sb-install-plannotator.sh --minimal \
+    && rm /tmp/sb-install-plannotator.sh \
+    && plannotator --version
+
 CMD ["/bin/zsh"]
