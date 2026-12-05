@@ -197,7 +197,7 @@ Run `sb --opencode --plannotator` and use the `plan` agent. OpenCode loads
 the plugin from the image without contacting npm. For other agents, see the
 [Plannotator setup instructions](https://github.com/backnotprop/plannotator#install).
 
-## Known limitations (msb 0.8.1)
+## Known limitations (msb 0.8.4)
 
 - Binaries can't be executed from mounted folders, so the tools live in the
   image and self-updates are disabled.
