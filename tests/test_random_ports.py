@@ -148,6 +148,24 @@ command = ["agent"]
         self.assertEqual(len(self.flag_values(command, "-p")), 3)
         self.assertEqual(command[-2:], ["--", "zsh"])
 
+    def test_generated_ports_skip_guest_loopback_mappings(self):
+        def sample(candidates, count):
+            self.assertNotIn(49152, candidates)
+            self.assertEqual(count, 1)
+            return [49153]
+
+        with patch.object(sb.random, "sample", side_effect=sample):
+            command, _ = self.run_main("""
+[default]
+image = "test"
+guest_loopback_ports = [49152]
+random_ports = ["SB_PORT"]
+command = ["agent"]
+""")
+        self.assertEqual(self.flag_values(command, "-p"), [
+            "127.0.0.1:49152:49152", "127.0.0.1:49153:49153",
+        ])
+
     def test_variable_conflicts_are_rejected_before_allocation(self):
         cases = [
             ('env = { SB_PORT = "123" }', (), "SB_PORT"),

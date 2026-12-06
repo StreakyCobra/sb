@@ -58,10 +58,11 @@ class AllowlistTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(SystemExit):
                 self.load_config(f"[default]\nallowlist = {value}\n")
 
-    def test_configuration_rejects_invalid_host_loopback_ports(self):
-        for value in ('"39457"', "39457", '["39457"]', "[true]", "[0]", "[65536]", "[1.5]"):
-            with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "host_loopback_ports"):
-                self.load_config(f"[default]\nhost_loopback_ports = {value}\n")
+    def test_configuration_rejects_invalid_loopback_ports(self):
+        for key in ("host_loopback_ports", "guest_loopback_ports"):
+            for value in ('"39457"', "39457", '["39457"]', "[true]", "[0]", "[65536]", "[1.5]"):
+                with self.subTest(key=key, value=value), self.assertRaisesRegex(SystemExit, key):
+                    self.load_config(f"[default]\n{key} = {value}\n")
 
     def test_lists_merge_from_default_includes_and_selected_groups(self):
         groups = self.load_config("""
@@ -165,6 +166,43 @@ command = ["agent"]
     def test_host_loopback_ports_require_a_command(self):
         with self.assertRaisesRegex(SystemExit, "host_loopback_ports requires a configured command"):
             self.debug_command('[default]\nimage = "test"\nhost_loopback_ports = [39457]\n')
+
+    def test_guest_loopback_ports_publish_and_wrap_command_with_host_relays(self):
+        command = self.debug_command("""
+[default]
+image = "test"
+allowlist = []
+host_loopback_ports = [39457]
+guest_loopback_ports = [1455]
+command = ["agent"]
+[callback]
+guest_loopback_ports = [1455, 1456]
+""", "--callback", "--", "sh", "-c", "echo callback")
+        start = command.index("-p")
+        guest = command.index("--")
+        self.assertEqual(command[start:guest], [
+            "-p", "127.0.0.1:1455:1455", "-p", "127.0.0.1:1456:1456",
+            "--net-default-egress", "deny",
+            "--net-rule", "allow@host:tcp:39457",
+            "test",
+        ])
+        self.assertEqual(command[guest + 5:], [
+            "39457", "--guest", "1455", "1456", "--", "sh", "-c", "echo callback",
+        ])
+
+    def test_guest_loopback_ports_require_a_command(self):
+        with self.assertRaisesRegex(SystemExit, "guest_loopback_ports requires a configured command"):
+            self.debug_command('[default]\nimage = "test"\nguest_loopback_ports = [1455]\n')
+
+    def test_loopback_ports_cannot_point_at_each_other(self):
+        with self.assertRaisesRegex(SystemExit, "share TCP ports: 1455"):
+            self.debug_command("""
+[default]
+image = "test"
+host_loopback_ports = [1455]
+guest_loopback_ports = [1455]
+command = ["agent"]
+""")
 
     def test_selected_group_enables_allowlist(self):
         command = self.debug_command("""

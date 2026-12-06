@@ -91,6 +91,8 @@ mounts = ["~/.npmrc:$${HOME}/.npmrc:ro"]
 [web]
 include = ["npm"]
 ports = ["127.0.0.1:3000:3000"]
+# Publish services that listen on 127.0.0.1 inside the sandbox.
+# guest_loopback_ports = [1455]
 
 [review]
 # Use SB_DIFIT_PORT as the server port inside the VM.

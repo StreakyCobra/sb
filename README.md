@@ -142,6 +142,26 @@ The ports must be available on the sandbox's IPv4 loopback interface. Set a
 first and fails the launch if a relay can't bind. For other images, the guest
 needs `socat` and `ss` (from iproute2).
 
+### Guest services
+
+Use `guest_loopback_ports` to publish TCP services that listen on `127.0.0.1`
+inside the sandbox:
+
+```toml
+[callback]
+guest_loopback_ports = [1455]
+```
+
+If `ports` already publishes `127.0.0.1:1455` on the host, remove that entry.
+With `sb --callback`, connect to `127.0.0.1:1455` on the host. `sb` starts a relay
+that listens on the sandbox network address and forwards to `127.0.0.1:1455`
+inside the sandbox.
+
+Set a `command` in the configuration or pass one after `--`. The sandbox needs
+an IPv4 network address. If you use a custom image, include `socat`, `awk`, and
+`iproute2` for `ip` and `ss`. Use different ports for `host_loopback_ports` and
+`guest_loopback_ports`.
+
 ### Guest commands
 
 Configured commands can be strings, evaluated by `sh -c` inside the sandbox:
