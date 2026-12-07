@@ -146,8 +146,7 @@ host_loopback_ports = [39457, 39458]
             "test",
         ])
         self.assertEqual(command[guest + 1:guest + 3], ["env", "SB_LOOPBACK_TOOLS=socat ss"])
-        self.assertIn("SB_LOOPBACK_PORTS=39457 39458", command)
-        self.assertNotIn("SB_LOOPBACK_GUEST=1", command)
+        self.assertIn("SB_LOOPBACK_HOSTS=39457 39458", command)
         self.assertEqual(command[-3:], ["sh", "-c", 'exec agent "arg with spaces"'])
 
     def test_host_loopback_ports_wrap_cli_override_without_network_filtering(self):
@@ -160,51 +159,55 @@ command = ["agent"]
 """, "--no-network-filter", "--", "printf", "%s", "$UNEXPANDED", "")
         self.assertNotIn("--net-default-egress", command)
         self.assertIn("allow@host:tcp:39457", command)
-        self.assertIn("SB_LOOPBACK_PORTS=39457", command)
+        self.assertIn("SB_LOOPBACK_HOSTS=39457", command)
         self.assertEqual(command[command.index("sb-loopback") + 1:],
                          ["printf", "%s", "$UNEXPANDED", ""])
 
-    def test_host_loopback_ports_require_a_command(self):
-        with self.assertRaisesRegex(SystemExit, "host_loopback_ports requires a configured command"):
-            self.debug_command('[default]\nimage = "test"\nhost_loopback_ports = [39457]\n')
-
-    def test_guest_loopback_ports_publish_and_wrap_command_with_host_relays(self):
+    def test_loopback_ports_relay_both_directions_with_multiple_ports(self):
         command = self.debug_command("""
 [default]
 image = "test"
 allowlist = []
-host_loopback_ports = [39457]
-guest_loopback_ports = [1455]
-command = ["agent"]
-[callback]
+host_loopback_ports = [39457, 39458]
 guest_loopback_ports = [1455, 1456]
-""", "--callback", "--", "sh", "-c", "echo callback")
+command = ["agent"]
+""")
+        # Guest ports are published; the relay carries both directions.
         start = command.index("-p")
         guest = command.index("--")
         self.assertEqual(command[start:guest], [
             "-p", "127.0.0.1:1455:1455", "-p", "127.0.0.1:1456:1456",
             "--net-default-egress", "deny",
             "--net-rule", "allow@host:tcp:39457",
+            "--net-rule", "allow@host:tcp:39458",
             "test",
         ])
-        self.assertIn("SB_LOOPBACK_GUEST=1", command)
+        # One relay spec per port, "<bind>:<port> <target>:<port>", both targets present.
+        self.assertIn("SB_LOOPBACK_HOSTS=39457 39458", command)
+        self.assertIn("SB_LOOPBACK_GUESTS=1455 1456", command)
         self.assertIn("SB_LOOPBACK_TOOLS=socat ss ip awk", command)
-        self.assertEqual(command[command.index("sb-loopback") + 1:],
-                         ["sh", "-c", "echo callback"])
+        self.assertEqual(command[command.index("sb-loopback") + 1:], ["agent"])
 
-    def test_guest_loopback_ports_require_a_command(self):
-        with self.assertRaisesRegex(SystemExit, "guest_loopback_ports requires a configured command"):
-            self.debug_command('[default]\nimage = "test"\nguest_loopback_ports = [1455]\n')
-
-    def test_loopback_ports_cannot_point_at_each_other(self):
-        with self.assertRaisesRegex(SystemExit, "share TCP ports: 1455"):
-            self.debug_command("""
+    def test_host_only_loopback_ports_skip_the_guest_address_lookup(self):
+        command = self.debug_command("""
 [default]
 image = "test"
-host_loopback_ports = [1455]
-guest_loopback_ports = [1455]
+allowlist = []
+host_loopback_ports = [39457]
 command = ["agent"]
 """)
+        self.assertIn("SB_LOOPBACK_TOOLS=socat ss", command)
+        self.assertNotIn("SB_LOOPBACK_TOOLS=socat ss ip awk", command)
+        self.assertIn("SB_LOOPBACK_HOSTS=39457", command)
+        self.assertIn("SB_LOOPBACK_GUESTS=", command)
+
+    def test_loopback_ports_require_a_command(self):
+        with self.assertRaisesRegex(SystemExit, "loopback_ports requires a configured command"):
+            self.debug_command('[default]\nimage = "test"\nhost_loopback_ports = [39457]\n')
+
+    def test_guest_loopback_ports_require_a_command(self):
+        with self.assertRaisesRegex(SystemExit, "loopback_ports requires a configured command"):
+            self.debug_command('[default]\nimage = "test"\nguest_loopback_ports = [1455]\n')
 
     def test_selected_group_enables_allowlist(self):
         command = self.debug_command("""

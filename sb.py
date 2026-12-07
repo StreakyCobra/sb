@@ -441,14 +441,18 @@ def network_flags(settings, filtered):
 
 
 def loopback_command(host_ports, guest_ports, command):
-    """Start the relays in the guest before executing the requested command."""
-    if not command:
-        setting = "guest_loopback_ports" if guest_ports else "host_loopback_ports"
-        fail(f"{setting} requires a configured command or a command after --")
+    """Start the relays in the guest before executing the requested command.
 
-    # Both directions relay through socat and verify the listener with ss. The
-    # guest direction additionally needs ip/awk to find the guest's network
-    # address; without it socat can only bind loopback, which is useless here.
+    `host_ports` are host services the sandbox reaches on its own loopback;
+    `guest_ports` are sandbox services the host reaches on its loopback. Both
+    directions run in the same launch: every port becomes one socat listener.
+    """
+    if not command:
+        fail("loopback_ports requires a configured command or a command after --")
+
+    # Every relay needs socat and an ss-based readiness check. The guest
+    # direction also needs ip/awk to find the sandbox's network address, which
+    # is where its listeners bind (socat alone could only bind loopback).
     tools = "socat ss" + (" ip awk" if guest_ports else "")
     script = """\\
 set -e
@@ -459,19 +463,20 @@ for tool in $SB_LOOPBACK_TOOLS; do
     fi
 done
 
-address=127.0.0.1
-target=TCP:host.microsandbox.internal
-if [ -n "$SB_LOOPBACK_GUEST" ]; then
+# socat's `bind` address is the address the relay listens on in the guest:
+# the sandbox's own loopback for host-directed relays, its network address for
+# guest-directed ones (looked up once, only when such relays exist).
+guest_address=127.0.0.1
+if [ -n "$SB_LOOPBACK_GUESTS" ]; then
     # Look up the source address of the default route without sending traffic.
-    address=$(ip -4 -o route get 192.0.2.1 2>/dev/null |
+    guest_address=$(ip -4 -o route get 192.0.2.1 2>/dev/null |
         awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i+1); exit } }')
-    case "$address" in
+    case "$guest_address" in
         ''|127.*)
             printf 'sb: guest_loopback_ports requires a guest IPv4 network address\\n' >&2
             exit 1
             ;;
     esac
-    target=TCP4:127.0.0.1
 fi
 
 relays=
@@ -479,9 +484,11 @@ trap '[ -z "$relays" ] || kill $relays 2>/dev/null || :' EXIT
 trap 'exit 1' HUP INT TERM
 
 start_relay() {
-    port=$1
+    bind=$1
+    port=$2
+    target=$3
     # The relays live with the VM and must not hold the command's I/O open.
-    socat "TCP4-LISTEN:$port,bind=$address,fork,reuseaddr" \\
+    socat "TCP4-LISTEN:$port,bind=$bind,fork,reuseaddr" \\
         "$target:$port" </dev/null >/dev/null 2>&1 &
     pid=$!
     relays="$relays $pid"
@@ -489,12 +496,12 @@ start_relay() {
     # Check ownership as well as the address. An existing listener isn't ours.
     attempts=0
     while :; do
-        listener=$(ss -H -ltnp "src $address:$port")
+        listener=$(ss -H -ltnp "src $bind:$port")
         case "$listener" in
             *"pid=$pid,"*) break ;;
         esac
         if ! kill -0 "$pid" 2>/dev/null || [ "$attempts" -ge 100 ]; then
-            printf 'sb: could not start TCP relay on %s:%s\\n' "$address" "$port" >&2
+            printf 'sb: could not start TCP relay on %s:%s\\n' "$bind" "$port" >&2
             exit 1
         fi
         attempts=$((attempts + 1))
@@ -502,19 +509,24 @@ start_relay() {
     done
 }
 
-for port in $SB_LOOPBACK_PORTS; do
-    start_relay "$port"
+# Host-directed relays: listen on the sandbox loopback, forward to the host.
+for port in $SB_LOOPBACK_HOSTS; do
+    start_relay 127.0.0.1 "$port" TCP:host.microsandbox.internal
+done
+# Guest-directed relays: listen on the sandbox network address, forward to the
+# sandbox loopback where the sandbox service listens.
+for port in $SB_LOOPBACK_GUESTS; do
+    start_relay "$guest_address" "$port" TCP4:127.0.0.1
 done
 exec -- "$@"
 """
-    # SB_LOOPBACK_PORTS is a space-separated list of validated decimal ports,
-    # split deliberately by the unquoted `for port in` loop. SB_* names avoid
-    # clashing with the guest command's own environment; `env` sets them for the
-    # sh -c script without touching the sandbox's environment.
+    # Space-separated lists of validated decimal ports, split deliberately by
+    # the unquoted `for port in` loops. SB_* names avoid clashing with the guest
+    # command's own environment; `env` sets them for the sh -c script only.
     env = {
         "SB_LOOPBACK_TOOLS": tools,
-        "SB_LOOPBACK_GUEST": "1" if guest_ports else "",
-        "SB_LOOPBACK_PORTS": " ".join(map(str, [*host_ports, *guest_ports])),
+        "SB_LOOPBACK_HOSTS": " ".join(map(str, host_ports)),
+        "SB_LOOPBACK_GUESTS": " ".join(map(str, guest_ports)),
     }
     return ["env", *(f"{key}={value}" for key, value in env.items()),
             "sh", "-c", script, "sb-loopback", *command]
@@ -938,9 +950,6 @@ def build_command(args, groups, command, launch):
 
     host_loopback_ports = list(dict.fromkeys(settings["host_loopback_ports"]))
     guest_loopback_ports = list(dict.fromkeys(settings["guest_loopback_ports"]))
-    overlap = sorted(set(host_loopback_ports).intersection(guest_loopback_ports))
-    if overlap:
-        fail(f"host_loopback_ports and guest_loopback_ports share TCP ports: {', '.join(map(str, overlap))}")
     settings["ports"] += [f"127.0.0.1:{port}:{port}" for port in guest_loopback_ports]
     random_ports = choose_random_ports(settings["random_ports"], settings["ports"],
                                       guest_reserved=host_loopback_ports)

@@ -159,16 +159,20 @@ inside the sandbox.
 
 Set a `command` in the configuration or pass one after `--`. The sandbox needs
 an IPv4 network address. If you use a custom image, include `socat`, `awk`, and
-`iproute2` for `ip` and `ss`. Use different ports for `host_loopback_ports` and
-`guest_loopback_ports`.
+`iproute2` for `ip` and `ss`.
 
 Both keys drive the same relay: `sb` starts a `socat` listener in the sandbox
-for the configured ports before running the command, once per launch. The only
-difference is the direction — `host_loopback_ports` binds the sandbox's
-`127.0.0.1` and forwards to the host, while `guest_loopback_ports` binds the
-sandbox network address and forwards to its `127.0.0.1`. Because one launch
-runs a single relay target, a given `sb` invocation relays one direction; the
-ports of the two keys must therefore be disjoint (a shared port is rejected).
+for every configured port before running the command. The only difference is
+the direction — `host_loopback_ports` binds the sandbox's `127.0.0.1` and
+forwards to the host, while `guest_loopback_ports` binds the sandbox network
+address and forwards to its `127.0.0.1`. Both directions run in the same
+launch, so you can relay several ports each way at once:
+
+```toml
+[mixed]
+host_loopback_ports = [39457, 39458]   # host services, reachable on the sandbox loopback
+guest_loopback_ports = [1455, 1456]    # sandbox services, reachable on the host loopback
+```
 
 ### Guest commands
 
