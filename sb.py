@@ -4,6 +4,7 @@
     sb [--config FILE] [--debug] [-i] [--no-picker] [-s] [--no-network-filter]
        [-p PORT] [-v MOUNT] [-e KEY=VALUE]
        [--GROUP ...] [PATH ...] [-- COMMAND ...]
+    sb --list
 
 Each PATH (default: the current directory) is mounted at the same absolute path
 in the sandbox. The group named "default" is always applied. In a terminal,
@@ -40,7 +41,7 @@ PROJECT_LABEL = "sb.project"
 SECRET_KEYS = {"cmd", "hosts", "headers"}
 BUILTIN_OPTIONS = {
     "config", "debug", "help", "port", "mount", "env", "skip-cwd", "no-network-filter", "no-picker",
-    "interactive",
+    "interactive", "list",
 }
 
 
@@ -569,6 +570,45 @@ def image_cached(image):
     return result.returncode == 0
 
 
+def sandbox_config(name):
+    result = subprocess.run(["msb", "inspect", "--format", "json", "--", name],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        return {}  # An ephemeral sandbox can exit after the list was fetched.
+    details = json.loads(result.stdout)
+    return details.get("active_config") or details.get("config") or {}
+
+
+def list_sandboxes():
+    try:
+        result = subprocess.run(["msb", "list", "--format", "json"],
+                                stdout=subprocess.PIPE, text=True, check=True)
+        sandboxes = json.loads(result.stdout)
+        if not sandboxes:
+            print("No sandboxes found.")
+            return
+
+        rows = [("NAME", "PROJECT", "IMAGE", "STATUS", "CREATED", "WORKDIR")]
+        for sandbox in sandboxes:
+            name = sandbox["name"]
+            config = sandbox_config(name)
+            project = (config.get("labels") or {}).get(PROJECT_LABEL)
+            workdir = (config.get("runtime") or {}).get("workdir")
+            values = (name, project, sandbox["image"], sandbox["status"], sandbox["created_at"], workdir)
+            cells = [value or "-" for value in values]
+            rows.append(tuple(value if value.isprintable() else repr(value) for value in cells))
+    except FileNotFoundError:
+        fail("msb not found on PATH")
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
+    except json.JSONDecodeError:
+        fail("msb returned invalid JSON")
+
+    widths = [max(map(len, column)) for column in zip(*rows)]
+    for row in rows:
+        print("  ".join(f"{value:<{width}}" for value, width in zip(row, widths)).rstrip())
+
+
 def secret_flag(name, spec):
     headers = spec.get("headers", [])
     options = ""
@@ -612,16 +652,16 @@ def parse_args(argv):
         argv, command = argv[:split], argv[split + 1:]
 
     pre = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    pre.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
-    config = pre.parse_known_args(argv)[0].config
-    groups = load_groups(config)
+    pre.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help=f"groups file (default: {DEFAULT_CONFIG})")
+    pre.add_argument("--list", dest="list_sandboxes", action="store_true", help="list sandboxes and their projects")
+    options = pre.parse_known_args(argv)[0]
+    groups = {} if options.list_sandboxes else load_groups(options.config)
 
     parser = argparse.ArgumentParser(
-        prog="sb", allow_abbrev=False,
+        prog="sb", parents=[pre], allow_abbrev=False,
         description="Compose and run an `msb run` command from TOML groups.",
         epilog="Anything after -- is the command to run in the sandbox.",
     )
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help=f"groups file (default: {DEFAULT_CONFIG})")
     parser.add_argument("--debug", action="store_true", help="print the msb command instead of running it")
     parser.add_argument("-i", "--interactive", action="store_true", help="choose a recent project to launch")
     parser.add_argument("--no-picker", action="store_true", help="use the saved or default project name and group flags")
@@ -646,6 +686,8 @@ def parse_args(argv):
                                 help="preselect this group")
     parser.add_argument("paths", nargs="*", metavar="PATH", help="files or directories to mount (default: .)")
     args = parser.parse_args(argv)
+    if args.list_sandboxes and (argv != ["--list"] or command):
+        parser.error("--list must be used on its own")
     if args.interactive and (args.paths or args.skip_cwd or args.no_picker):
         parser.error("-i cannot be combined with PATH arguments, --skip-cwd, or --no-picker")
     for item in args.env:
@@ -1036,6 +1078,10 @@ def choose_launch(args, groups, state_path, config):
 
 def main(argv):
     args, groups, command = parse_args(argv)
+    if args.list_sandboxes:
+        list_sandboxes()
+        return
+
     state_path = state_database_path()
     config = Path(os.path.realpath(args.config)).as_uri()
     launch, renamed = choose_launch(args, groups, state_path, config)

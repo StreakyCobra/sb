@@ -28,6 +28,7 @@ cp example.toml ~/.config/sb/config.toml
 
 ```bash
 sb                                       # choose groups and launch the sandbox
+sb --list                                # list sandboxes and their projects
 sb -i                                    # pick and launch a recent project
 sb --claude -- claude --continue         # Claude Code, resuming the last session
 sb --opencode --github ~/Workspace/proj  # opencode with a GitHub token
@@ -39,6 +40,8 @@ sb --no-network-filter                   # ignore configured allowlists for this
 sb --help                                # list the groups
 ```
 
+Run `sb --list` to see each Microsandbox name next to its project name. For
+sandboxes started before `sb` added project labels, look at the `WORKDIR` column.
 Use `msb list --label sb.project=my-project` to find sandboxes for one project.
 
 Run `sb -i` to pick a saved project for the current configuration file. The
