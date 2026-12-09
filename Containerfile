@@ -2,7 +2,11 @@ FROM docker.io/library/archlinux:base
 
 # Keep these in sync with the pacman allowlist in example.toml.
 RUN printf '%s\n' \
-    'Server = https://mirror.puzzle.ch/archlinux/$repo/os/$arch' \
+    'Server = https://ch.mirrors.cicku.me/archlinux/$repo/os/$arch' \
+    'Server = https://mirror.metanet.ch/archlinux/$repo/os/$arch' \
+    'Server = https://pkg.adfinis-on-exoscale.ch/archlinux-pkgbuild/$repo/os/$arch' \
+    'Server = https://archlinux.lan.brgn.ch/archlinux/$repo/os/$arch' \
+    'Server = https://mirror.arch-linux.ch/archlinux/$repo/os/$arch' \
     'Server = https://mirror.init7.net/archlinux/$repo/os/$arch' \
     > /etc/pacman.d/mirrorlist
 
