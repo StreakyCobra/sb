@@ -261,6 +261,27 @@ class GroupUsageTests(unittest.TestCase):
         self.execute.assert_not_called()
         self.assertFalse(self.state.exists())
 
+    def test_ephemeral_launch_does_not_create_state(self):
+        sb.main(["--config", str(self.config), "--ephemeral", "-s", "--java"])
+        self.execute.assert_called_once()
+        self.assertFalse(self.state.parent.exists())
+
+    def test_ephemeral_launch_skips_picker_and_keeps_saved_state(self):
+        self.config.write_text(
+            '[default]\nimage = "test"\n[java]\nenv = { JAVA = "on" }\n[python]\nenv = { PYTHON = "on" }\n'
+        )
+        self.open_picker(lambda *_: ("saved-project", ["python"]), "-s")
+        before = self.state.read_bytes()
+
+        self.open_picker(lambda *_: self.fail("the picker opened"), "--ephemeral", "-s", "--java")
+
+        self.assertEqual(self.execute.call_count, 2)
+        _, command, env = self.execute.call_args.args
+        self.assertEqual(env["SB_PROJECT"], "saved-project")
+        self.assertIn("JAVA=on", command)
+        self.assertNotIn("PYTHON=on", command)
+        self.assertEqual(self.state.read_bytes(), before)
+
     def test_missing_msb_does_not_create_usage(self):
         self.which.return_value = None
         self.execute.side_effect = FileNotFoundError

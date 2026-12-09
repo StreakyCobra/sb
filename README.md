@@ -34,6 +34,7 @@ sb --claude -- claude --continue         # Claude Code, resuming the last sessio
 sb --opencode --github ~/Workspace/proj  # opencode with a GitHub token
 sb --debug --claude --java .             # print the msb command instead of running it
 sb --no-picker --java                   # launch with Java without opening the picker
+sb --ephemeral --opencode                # launch OpenCode without the picker or saving launch history
 sb --claude -p 127.0.0.1:3001:3001       # extra port (also -v SRC[:DST] and -e KEY=VALUE)
 sb -s                                    # work from sandbox home without mounting the current directory
 sb --no-network-filter                   # ignore configured allowlists for this run
@@ -80,6 +81,9 @@ Press Space on an included group to keep it checked on its own.
 With `--no-picker` or redirected input or output, `sb` uses the saved or
 default project name and the group flags. Groups you select directly apply in
 selection order, with their includes first. Flagged groups apply last, in flag order.
+
+`--ephemeral` works like `--no-picker` and leaves the state database unchanged.
+You cannot combine `--ephemeral` with `-i`.
 
 The picker lists the most-used groups first, even during a search. `sb` counts
 each group you select directly once per `msb` launch. It also saves that

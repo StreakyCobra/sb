@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """sb: compose an `msb run` command from groups defined in a TOML file.
 
-    sb [--config FILE] [--debug] [-i] [--no-picker] [-s] [--no-network-filter]
-       [-p PORT] [-v MOUNT] [-e KEY=VALUE]
+    sb [--config FILE] [--debug] [-i] [--no-picker] [--ephemeral]
+       [-s] [--no-network-filter] [-p PORT] [-v MOUNT] [-e KEY=VALUE]
        [--GROUP ...] [PATH ...] [-- COMMAND ...]
     sb --list
 
@@ -41,7 +41,7 @@ PROJECT_LABEL = "sb.project"
 SECRET_KEYS = {"cmd", "hosts", "headers"}
 BUILTIN_OPTIONS = {
     "config", "debug", "help", "port", "mount", "env", "skip-cwd", "no-network-filter", "no-picker",
-    "interactive", "list",
+    "ephemeral", "interactive", "list",
 }
 
 
@@ -665,6 +665,7 @@ def parse_args(argv):
     parser.add_argument("--debug", action="store_true", help="print the msb command instead of running it")
     parser.add_argument("-i", "--interactive", action="store_true", help="choose a recent project to launch")
     parser.add_argument("--no-picker", action="store_true", help="use the saved or default project name and group flags")
+    parser.add_argument("--ephemeral", action="store_true", help="skip the picker and run without saving launch history")
     parser.add_argument("-s", "--skip-cwd", action="store_true",
                         help="do not mount the current directory by default; work from home instead")
     parser.add_argument("--no-network-filter", action="store_true",
@@ -688,8 +689,8 @@ def parse_args(argv):
     args = parser.parse_args(argv)
     if args.list_sandboxes and (argv != ["--list"] or command):
         parser.error("--list must be used on its own")
-    if args.interactive and (args.paths or args.skip_cwd or args.no_picker):
-        parser.error("-i cannot be combined with PATH arguments, --skip-cwd, or --no-picker")
+    if args.interactive and (args.paths or args.skip_cwd or args.no_picker or args.ephemeral):
+        parser.error("-i cannot be combined with PATH arguments, --skip-cwd, --no-picker, or --ephemeral")
     for item in args.env:
         if "=" not in item:
             parser.error(f"-e/--env expects KEY=VALUE, got {item!r}")
@@ -1059,7 +1060,7 @@ def choose_launch(args, groups, state_path, config):
     project = saved_name or project
     prefilled_project = project
     selected = list(flags)
-    if not args.no_picker and terminal:
+    if terminal and not (args.no_picker or args.ephemeral):
         always_applied = set(resolve(groups, []))
         names = [name for name in groups if name not in always_applied]
 
@@ -1098,8 +1099,8 @@ def main(argv):
         return
 
     env = os.environ | {name: secret_value(name, spec) for name, spec in secrets.items()}
-    found_msb = shutil.which("msb", path=env.get("PATH", os.defpath))
-    lock = lock_launch_state(state_path) if found_msb else nullcontext(False)
+    track_launch = not args.ephemeral and shutil.which("msb", path=env.get("PATH", os.defpath)) is not None
+    lock = lock_launch_state(state_path) if track_launch else nullcontext(False)
     with lock as locked:
         previous = None
         if locked:
