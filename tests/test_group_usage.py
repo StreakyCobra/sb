@@ -66,6 +66,7 @@ class GroupUsageTests(unittest.TestCase):
         self.assertEqual(self.saved_groups(), ["python"])
         _, command, env = self.execute.call_args.args
         self.assertIn("DB=my-project.db", command)
+        self.assertEqual(command[command.index("--label") + 1], "sb.project=my-project")
         self.assertEqual(env["SB_PROJECT"], "my-project")
 
         def reopen(project, names, preselect, groups, usage):

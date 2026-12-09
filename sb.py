@@ -35,6 +35,7 @@ from pathlib import Path
 DEFAULT_GROUP = "default"
 CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 DEFAULT_CONFIG = CONFIG_HOME / "sb" / "config.toml"
+PROJECT_LABEL = "sb.project"
 
 SECRET_KEYS = {"cmd", "hosts", "headers"}
 BUILTIN_OPTIONS = {
@@ -946,7 +947,8 @@ def build_command(args, groups, command, launch):
     for port in random_ports.values():
         settings["ports"].append(f"127.0.0.1:{port}:{port}")
 
-    flags = [expand(arg) for arg in settings["args"]] + ["-w", workdir]
+    flags = [expand(arg) for arg in settings["args"]]
+    flags += ["-w", workdir, "--label", f"{PROJECT_LABEL}={launch.name}"]
     if "cpus" in settings:
         flags += ["--cpus", str(settings["cpus"])]
     if "memory" in settings:

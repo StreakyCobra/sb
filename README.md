@@ -39,6 +39,8 @@ sb --no-network-filter                   # ignore configured allowlists for this
 sb --help                                # list the groups
 ```
 
+Use `msb list --label sb.project=my-project` to find sandboxes for one project.
+
 Run `sb -i` to pick a saved project for the current configuration file. The
 launcher lists the most recently used projects first. Type to filter by name
 or path. Use the arrow keys or `j` and `k` to move. Press Backspace to clear the
