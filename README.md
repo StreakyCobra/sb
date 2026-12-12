@@ -171,6 +171,14 @@ an IPv4 network address. If you use a custom image, include `socat`, `awk`, and
 `iproute2` for `ip` and `ss`. Use different ports for `host_loopback_ports` and
 `guest_loopback_ports`.
 
+Both keys drive the same relay: `sb` starts a `socat` listener in the sandbox
+for the configured ports before running the command, once per launch. The only
+difference is the direction — `host_loopback_ports` binds the sandbox's
+`127.0.0.1` and forwards to the host, while `guest_loopback_ports` binds the
+sandbox network address and forwards to its `127.0.0.1`. Because one launch
+runs a single relay target, a given `sb` invocation relays one direction; the
+ports of the two keys must therefore be disjoint (a shared port is rejected).
+
 ### Guest commands
 
 Configured commands can be strings, evaluated by `sh -c` inside the sandbox:
