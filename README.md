@@ -196,6 +196,21 @@ format = "[\\[$env_value\\]]($style) "
 style = "bold blue"
 ```
 
+### OpenCode in Zed
+
+To run OpenCode in Zed over Agent Client Protocol (ACP), add this group to your
+`sb` configuration:
+
+```toml
+[acp-boot]
+args = ["--detach", "--no-stdin", "--name", "$${SB_ACP_NAME}"]
+```
+
+Set the agent command in Zed to `python3`. Pass `/absolute/path/to/sb-acp.py`
+as its first argument. The launcher selects `[opencode]` and accepts extra group
+flags and project paths.
+It stops and removes the sandbox when OpenCode exits or Zed kills the launcher.
+
 ## Plannotator
 
 The image includes [Plannotator](https://github.com/backnotprop/plannotator)
