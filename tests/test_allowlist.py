@@ -145,10 +145,10 @@ host_loopback_ports = [39457, 39458]
             "--net-rule", "allow@host:tcp:39458",
             "test",
         ])
-        self.assertEqual(command[guest + 1:guest + 3], ["sh", "-c"])
-        self.assertEqual(command[guest + 5:], [
-            "39457", "39458", "--", "sh", "-c", 'exec agent "arg with spaces"',
-        ])
+        self.assertEqual(command[guest + 1:guest + 3], ["env", "SB_LOOPBACK_TOOLS=socat ss"])
+        self.assertIn("SB_LOOPBACK_PORTS=39457 39458", command)
+        self.assertNotIn("SB_LOOPBACK_GUEST=1", command)
+        self.assertEqual(command[-3:], ["sh", "-c", 'exec agent "arg with spaces"'])
 
     def test_host_loopback_ports_wrap_cli_override_without_network_filtering(self):
         command = self.debug_command("""
@@ -160,8 +160,9 @@ command = ["agent"]
 """, "--no-network-filter", "--", "printf", "%s", "$UNEXPANDED", "")
         self.assertNotIn("--net-default-egress", command)
         self.assertIn("allow@host:tcp:39457", command)
-        start = command.index("--")
-        self.assertEqual(command[start + 5:], ["39457", "--", "printf", "%s", "$UNEXPANDED", ""])
+        self.assertIn("SB_LOOPBACK_PORTS=39457", command)
+        self.assertEqual(command[command.index("sb-loopback") + 1:],
+                         ["printf", "%s", "$UNEXPANDED", ""])
 
     def test_host_loopback_ports_require_a_command(self):
         with self.assertRaisesRegex(SystemExit, "host_loopback_ports requires a configured command"):
@@ -186,9 +187,10 @@ guest_loopback_ports = [1455, 1456]
             "--net-rule", "allow@host:tcp:39457",
             "test",
         ])
-        self.assertEqual(command[guest + 5:], [
-            "39457", "--guest", "1455", "1456", "--", "sh", "-c", "echo callback",
-        ])
+        self.assertIn("SB_LOOPBACK_GUEST=1", command)
+        self.assertIn("SB_LOOPBACK_TOOLS=socat ss ip awk", command)
+        self.assertEqual(command[command.index("sb-loopback") + 1:],
+                         ["sh", "-c", "echo callback"])
 
     def test_guest_loopback_ports_require_a_command(self):
         with self.assertRaisesRegex(SystemExit, "guest_loopback_ports requires a configured command"):
