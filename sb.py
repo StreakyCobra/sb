@@ -18,6 +18,7 @@ import argparse
 import fcntl
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -736,7 +737,7 @@ def project_mounts(paths, skip_cwd):
 
 def pick_startup(project, names, preselect, groups, usage):
     try:
-        from prompt_toolkit.application import Application
+        from prompt_toolkit.application import Application, get_app
         from prompt_toolkit.completion import CompleteEvent, FuzzyCompleter, WordCompleter
         from prompt_toolkit.document import Document
         from prompt_toolkit.filters import has_focus
@@ -744,6 +745,7 @@ def pick_startup(project, names, preselect, groups, usage):
         from prompt_toolkit.keys import Keys
         from prompt_toolkit.layout import HSplit, Layout
         from prompt_toolkit.styles import Style
+        from prompt_toolkit.utils import get_cwidth
         from prompt_toolkit.widgets import CheckboxList, Label, TextArea
     except ModuleNotFoundError:
         fail("install prompt_toolkit to open the startup picker, or use --no-picker")
@@ -752,7 +754,32 @@ def pick_startup(project, names, preselect, groups, usage):
         def __init__(self, names):
             self.labels = {name: name if name.isprintable() else repr(name) for name in names}
             super().__init__(list(self.labels.items()), select_character="x")
-            self.control.get_key_bindings().remove(Keys.Any)  # Use fuzzy search instead.
+            bindings = self.control.get_key_bindings()
+            bindings.remove(Keys.Any)  # Use fuzzy search instead.
+
+            @bindings.add("left")
+            @bindings.add("h")
+            def left(event):
+                height, _ = self.grid()
+                if self._selected_index >= height:
+                    self._selected_index -= height
+
+            @bindings.add("right")
+            @bindings.add("l")
+            def right(event):
+                height, _ = self.grid()
+                if (self._selected_index // height + 1) * height < len(self.values):
+                    self._selected_index = min(self._selected_index + height, len(self.values) - 1)
+
+        def grid(self):
+            size = get_app().output.get_size()
+            available = max(1, size.rows - 4)  # Project, instructions, title and search.
+            width = max((get_cwidth(label) for _, label in self.values), default=0) + 6  # "[ ] " and gap
+            count = len(self.values)
+            # Reserve one cell for the scrollbar and omit the final two-cell gap.
+            capacity = max(1, (size.columns + 1) // width)
+            columns = min(capacity, math.ceil(count / available))
+            return math.ceil(count / columns) if columns else 1, width
 
         def preselect(self, selected):
             self.current_values = list(dict.fromkeys(selected))
@@ -779,7 +806,23 @@ def pick_startup(project, names, preselect, groups, usage):
         def _get_text_fragments(self):
             if not self.values:
                 return [("", "No matching groups")]
-            return super()._get_text_fragments()
+            height, width = self.grid()
+            fragments = []
+            for row in range(height):
+                if row:
+                    fragments.append(("", "\n"))
+                for index in range(row, len(self.values), height):
+                    name, label = self.values[index]
+                    checked = name in self.current_values
+                    style = self.checked_style if checked else ""
+                    if index == self._selected_index:
+                        fragments.append(("[SetCursorPosition]", ""))
+                        style += " " + self.selected_style
+                    text = f"[{'x' if checked else ' '}] {label}"
+                    fragments.append((style, text))
+                    if index + height < len(self.values):
+                        fragments.append(("", " " * (width - get_cwidth(text))))
+            return fragments
 
     names = sorted(names, key=lambda name: usage.get(name, 0), reverse=True)
     choices = GroupList(names) if names else None
@@ -879,7 +922,7 @@ def pick_startup(project, names, preselect, groups, usage):
             return "Type to replace the name. Enter: launch   Esc: cancel"
         if project_focused():
             return "Type to replace the name. Tab: edit groups   Enter: launch   Esc: cancel"
-        return "↑/↓ or j/k: move   Space: toggle   Tab: edit name   Enter: launch   Esc: cancel"
+        return "Arrows or hjkl: move  Space: toggle  Tab: edit name  Enter: launch  Esc: cancel"
 
     rows = [project_field, Label(instructions)]
     if choices is not None:

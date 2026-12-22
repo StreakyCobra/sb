@@ -153,6 +153,20 @@ class PickerTests(unittest.TestCase):
     def test_arrows_and_vim_keys_move_between_checkboxes(self):
         self.assertEqual(self.pick("\x1b[B j k \r"), ["circleci"])
 
+    def test_long_list_fills_columns_and_moves_across_rows(self):
+        # DummyOutput has 40 rows, so 39 groups need two columns.
+        groups = {f"group-{i}": {} for i in range(39)}
+        rendered = io.StringIO()
+        self.assertEqual(self.pick("jl h \r", groups=groups, rendered=rendered),
+                         ["group-21", "group-1"])
+        self.assertIn("[ ] group-0   [ ] group-20", rendered.getvalue())
+        self.assertEqual(self.pick("\x1b[C \x1b[D \r", groups=groups), ["group-20", "group-0"])
+        self.assertEqual(self.pick("j" * 19 + "ll \r", groups=groups), ["group-38"])
+
+    def test_horizontal_keys_in_search_and_project_name(self):
+        groups = {"java": {}, "hello": {}}
+        self.assertEqual(self.startup("HL \thjkl\r", lambda _: [], groups), ("hjkl", ["hello"]))
+
     def test_fuzzy_search_resets_without_losing_checked_groups(self):
         # Select python-3 and search for circleci after clearing a two-letter query.
         # Enter still confirms checked groups when the last search has no matches.

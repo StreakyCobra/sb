@@ -69,9 +69,11 @@ starts with the groups for `swan-lake-infra` until it has its own saved selectio
 the groups that `[default]` includes, including nested groups. You can turn off
 any of these groups.
 
-- Use the arrow keys or `j` and `k` to move.
+Long group lists fill columns from top to bottom when the terminal is wide enough.
+
+- Use the arrow keys or `h` (left), `j` (down), `k` (up), and `l` (right) to move.
 - Type other characters to filter by letters in order. For example, `pythn` matches
-  `python`. Use `J` or `K` to search for those letters.
+  `python`. Use uppercase `H`, `J`, `K`, or `L` to search for those letters.
 - Press Space to toggle the highlighted group and clear the search.
 - Press Backspace to clear the entire search. Checked groups stay checked while you search.
 - Press Ctrl+R in the group list to restore the current `[default]` selection.
