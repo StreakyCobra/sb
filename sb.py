@@ -30,7 +30,6 @@ import time
 import tomllib
 from contextlib import ExitStack, closing, contextmanager, nullcontext
 from dataclasses import dataclass, replace
-from functools import partial
 from pathlib import Path
 
 DEFAULT_GROUP = "default"
@@ -51,7 +50,14 @@ class ProjectLaunch:
     name: str
     paths: list[str]
     skip_cwd: bool
-    groups: list[str]
+    groups: list[str]  # Application order, including [default] at its original position.
+    explicit_flags: list[str] | None = None
+
+    def usage_groups(self):
+        # Without a picker only the command-line flags count toward usage.
+        if self.explicit_flags is not None:
+            return self.explicit_flags
+        return [name for name in self.groups if name != DEFAULT_GROUP]
 
 
 def fail(message):
@@ -73,7 +79,20 @@ def load_group_usage(path, config):
         return {}
 
 
-def load_project_defaults(path, config, project, *, inherit=False):
+def saved_order(value, groups):
+    saved = json.loads(value)
+    if isinstance(saved, list):
+        # Older launches stored only the explicitly selected groups.
+        return resolve(groups, [name for name in saved if name in groups])
+    if not isinstance(saved, dict) or not isinstance(saved.get("order"), list):
+        raise ValueError("invalid saved group order")
+    order = [name for name in saved["order"] if name in groups]
+    if DEFAULT_GROUP in groups and DEFAULT_GROUP not in order:
+        order.insert(0, DEFAULT_GROUP)
+    return order
+
+
+def load_project_defaults(path, config, project, groups, *, inherit=False):
     base, separator, _ = project.partition("--")
     candidates = (project, base) if inherit and separator and base else (project,)
     try:
@@ -84,27 +103,27 @@ def load_project_defaults(path, config, project, *, inherit=False):
                     ORDER BY last_used DESC, mount_hash LIMIT 1
                 """, (config, name)).fetchone()
                 if row is not None:
-                    return json.loads(row[0])
+                    return saved_order(row[0], groups)
     except (sqlite3.Error, ValueError):
         pass
-    return []
+    return None
 
 
-def load_project_config(path, config, mount_hash):
+def load_project_config(path, config, mount_hash, groups):
     try:
         with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=0.5)) as db:
             row = db.execute("""
                 SELECT project, custom_name, groups FROM project_config WHERE config = ? AND mount_hash = ?
             """, (config, mount_hash)).fetchone()
             if row is not None:
-                project, custom_name, groups = row
-                return (project if custom_name else None), json.loads(groups)
+                project, custom_name, saved = row
+                return (project if custom_name else None), saved_order(saved, groups)
     except (sqlite3.Error, ValueError):
         pass
     return None, None
 
 
-def load_recent_projects(path, config):
+def load_recent_projects(path, config, groups):
     try:
         with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=0.5)) as db:
             rows = db.execute("""
@@ -112,8 +131,8 @@ def load_recent_projects(path, config):
                 FROM project_config WHERE config = ? AND paths IS NOT NULL
                 ORDER BY last_used DESC, mount_hash
             """, (config,))
-            return [ProjectLaunch(mount_hash, name, json.loads(paths), bool(skip_cwd), json.loads(groups))
-                    for mount_hash, name, paths, skip_cwd, groups in rows]
+            return [ProjectLaunch(mount_hash, name, json.loads(paths), bool(skip_cwd), saved_order(saved, groups))
+                    for mount_hash, name, paths, skip_cwd, saved in rows]
     except (sqlite3.Error, ValueError):
         return []
 
@@ -181,12 +200,12 @@ def record_launch(path, config, launch, *, renamed):
                     project = excluded.project, custom_name = excluded.custom_name,
                     groups = excluded.groups, last_used = excluded.last_used,
                     paths = excluded.paths, skip_cwd = excluded.skip_cwd
-            """, (config, launch.mount_hash, project, renamed, json.dumps(launch.groups), time.time_ns(),
+            """, (config, launch.mount_hash, project, renamed, json.dumps({"order": launch.groups}), time.time_ns(),
                   json.dumps(launch.paths), launch.skip_cwd))
             db.executemany("""
                 INSERT INTO group_usage (config, name, launches) VALUES (?, ?, 1)
                 ON CONFLICT (config, name) DO UPDATE SET launches = launches + 1
-            """, ((config, name) for name in launch.groups))
+            """, ((config, name) for name in launch.usage_groups()))
             return previous or ()  # An empty tuple means this was the first launch.
     except (OSError, sqlite3.Error, UnicodeError):
         return None  # State tracking is optional.
@@ -207,10 +226,10 @@ def undo_launch(path, config, launch, previous):
                            (config, launch.mount_hash))
             db.executemany("""
                 UPDATE group_usage SET launches = launches - 1 WHERE config = ? AND name = ?
-            """, ((config, name) for name in launch.groups))
+            """, ((config, name) for name in launch.usage_groups()))
             db.executemany("""
                 DELETE FROM group_usage WHERE config = ? AND name = ? AND launches = 0
-            """, ((config, name) for name in launch.groups))
+            """, ((config, name) for name in launch.usage_groups()))
     except (OSError, sqlite3.Error, UnicodeError):
         pass
 
@@ -314,27 +333,26 @@ def load_groups(path):
     return groups
 
 
-def resolve(groups, selected, *, strict=True):
-    """Return groups in application order. A non-strict preview skips missing groups and cycles."""
-    order, visiting = [], set()
+def resolve(groups, selected, *, initial=None):
+    """Expand new selections in application order, leaving existing selections intact."""
+    order = [] if initial is None else list(initial)
+    visiting = set()
 
     def visit(name):
         if name in order:
             return
         if name not in groups:
-            if strict:
-                fail(f"unknown group: {name}")
-            return
+            fail(f"unknown group: {name}")
         if name in visiting:
-            if strict:
-                fail(f"include cycle through group: {name}")
-            return
+            fail(f"include cycle through group: {name}")
         visiting.add(name)
         for included in groups[name].get("include", []):
             visit(included)
         order.append(name)
 
-    for name in ([DEFAULT_GROUP] if DEFAULT_GROUP in groups else []) + selected:
+    if initial is None and DEFAULT_GROUP in groups:
+        visit(DEFAULT_GROUP)
+    for name in selected:
         visit(name)
     return order
 
@@ -732,22 +750,17 @@ def pick_startup(project, names, preselect, groups, usage):
 
     class GroupList(CheckboxList):
         def __init__(self, names):
-            self.labels = {name: partial(self.label_for, name) for name in names}
+            self.labels = {name: name if name.isprintable() else repr(name) for name in names}
             super().__init__(list(self.labels.items()), select_character="x")
             self.control.get_key_bindings().remove(Keys.Any)  # Use fuzzy search instead.
 
         def preselect(self, selected):
-            self.explicit = list(dict.fromkeys(name for name in selected if name in self.labels))
-            self.current_values = resolve(groups, self.explicit, strict=False)
+            self.current_values = list(dict.fromkeys(selected))
             self.show_matches(names)
-            if self.explicit:
-                self._selected_index = names.index(self.explicit[0])
-
-        def label_for(self, name):
-            label = name if name.isprintable() else repr(name)
-            if name in self.current_values and name not in self.explicit:
-                return f"{label} (included)"
-            return label
+            for name in self.current_values:
+                if name in self.labels:
+                    self._selected_index = names.index(name)
+                    break
 
         def show_matches(self, names, keep_focus=False):
             focused = self.values[self._selected_index][0] if keep_focus and self.values else None
@@ -758,11 +771,10 @@ def pick_startup(project, names, preselect, groups, usage):
             if not self.values:
                 return
             name = self.values[self._selected_index][0]
-            if name in self.explicit:
-                self.explicit.remove(name)
+            if name in self.current_values:
+                self.current_values.remove(name)
             else:
-                self.explicit.append(name)
-            self.current_values = resolve(groups, self.explicit, strict=False)
+                self.current_values = resolve(groups, [name], initial=self.current_values)
 
         def _get_text_fragments(self):
             if not self.values:
@@ -771,7 +783,7 @@ def pick_startup(project, names, preselect, groups, usage):
 
     names = sorted(names, key=lambda name: usage.get(name, 0), reverse=True)
     choices = GroupList(names) if names else None
-    initial_groups = preselect(project) if choices is not None else []
+    initial_groups = preselect(project) if choices is not None else resolve(groups, [])
     if choices is not None:
         choices.preselect(initial_groups)
     completer = FuzzyCompleter(WordCompleter(names, sentence=True), WORD=True)
@@ -849,7 +861,7 @@ def pick_startup(project, names, preselect, groups, usage):
     @keys.add("enter", eager=True)
     def confirm(event):
         accept_project_name()
-        event.app.exit(result=(project, choices.explicit if choices is not None else []))
+        event.app.exit(result=(project, choices.current_values if choices is not None else initial_groups))
 
     @keys.add("escape", eager=True)
     @keys.add("c-c", eager=True)
@@ -952,7 +964,7 @@ def build_command(args, groups, command, launch):
     It sets SB_PROJECT and random port variables in os.environ for $${VAR}
     expansion, and asks git and msb about worktrees and cached images.
     """
-    names = resolve(groups, launch.groups)
+    names = launch.groups
     settings = merge(groups, names)
     # Command-line additions behave like one more group applied last.
     settings["ports"] += args.ports
@@ -1038,16 +1050,20 @@ def build_command(args, groups, command, launch):
 
 
 def with_group_flags(saved, flags, groups):
-    return [name for name in saved if name in groups and name not in flags] + list(flags)
+    if saved is None:
+        return resolve(groups, flags)
+    # A repeated flag must not restore includes the user turned off.
+    order = resolve(groups, flags, initial=saved)
+    return [name for name in order if name not in flags] + flags
 
 
 def choose_launch(args, groups, state_path, config):
     terminal = sys.stdin.isatty() and sys.stdout.isatty()
-    flags = dict.fromkeys(args.groups)
+    flags = list(dict.fromkeys(args.groups))
     if args.interactive:
         if not terminal:
             fail("-i requires a terminal")
-        projects = load_recent_projects(state_path, config)
+        projects = load_recent_projects(state_path, config, groups)
         if not projects:
             fail("no projects saved for this configuration; launch one without -i first")
         project = pick_project(projects)
@@ -1056,24 +1072,24 @@ def choose_launch(args, groups, state_path, config):
         return replace(project, groups=with_group_flags(project.groups, flags, groups)), False
 
     paths, project, cwd_only, mount_hash = project_mounts(args.paths, args.skip_cwd)
-    saved_name, saved_groups = load_project_config(state_path, config, mount_hash)
-    project = saved_name or project
-    prefilled_project = project
-    selected = list(flags)
-    if terminal and not (args.no_picker or args.ephemeral):
-        always_applied = set(resolve(groups, []))
-        names = [name for name in groups if name not in always_applied]
+    saved_name, saved_groups = load_project_config(state_path, config, mount_hash, groups)
+    prefilled_project = saved_name or project
+    if not terminal or args.no_picker or args.ephemeral:
+        return ProjectLaunch(mount_hash, prefilled_project, paths, args.skip_cwd,
+                             resolve(groups, flags), explicit_flags=flags), False
 
-        def preselect(name):
-            saved = saved_groups
-            if saved is None:
-                saved = load_project_defaults(state_path, config, name, inherit=cwd_only)
-            return with_group_flags(saved, flags, groups)
+    names = [name for name in groups if name != DEFAULT_GROUP]
 
-        selection = pick_startup(project, names, preselect, groups, load_group_usage(state_path, config))
-        if selection is None:
-            sys.exit(130)
-        project, selected = selection
+    def preselect(name):
+        saved = saved_groups
+        if saved is None:
+            saved = load_project_defaults(state_path, config, name, groups, inherit=cwd_only)
+        return with_group_flags(saved, flags, groups)
+
+    selection = pick_startup(prefilled_project, names, preselect, groups, load_group_usage(state_path, config))
+    if selection is None:
+        sys.exit(130)
+    project, selected = selection
     return ProjectLaunch(mount_hash, project, paths, args.skip_cwd, selected), project != prefilled_project
 
 

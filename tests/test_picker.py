@@ -1,7 +1,5 @@
-import contextlib
 import io
 import os
-import shlex
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,40 +15,63 @@ except ModuleNotFoundError:
     create_pipe_input = None
 
 
+@unittest.skipIf(create_pipe_input is None, "Prompt Toolkit is not installed")
 class PickerEntryTests(unittest.TestCase):
-    def test_default_includes_are_applied_without_appearing_in_the_picker(self):
-        defaults = """\
+    def setUp(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.config = directory / "config.toml"
+        self.config.write_text("""\
 [default]
 image = "test"
 include = ["base"]
+env = { ORDER = "default" }
 [base]
 include = ["docker"]
+env = { BASE = "on", ORDER = "base" }
 [docker]
 env = { DOCKER = "on" }
-"""
-        optional = '[java]\ninclude = ["maven"]\n[maven]\n'
-        with tempfile.TemporaryDirectory() as directory:
-            config = Path(directory) / "config.toml"
-            for extra, flags in ((optional, ["--java"]), ("", [])):
-                with self.subTest(flags=flags):
-                    config.write_text(defaults + extra)
-                    output = io.StringIO()
-                    selection = ("test-project", ["java"] if extra else [])
-                    with (patch.dict(os.environ),
-                          contextlib.redirect_stdout(output),
-                          patch.object(output, "isatty", return_value=True),
-                          patch.object(sb.sys.stdin, "isatty", return_value=True),
-                          patch.object(sb, "image_cached", return_value=True),
-                          patch.object(sb, "load_group_usage", return_value={}),
-                          patch.object(sb, "pick_startup", return_value=selection) as picker):
-                        sb.main(["--config", str(config), "--debug", "-s", "--base", *flags])
-                    self.assertIn("DOCKER=on", shlex.split(output.getvalue()))
-                    picker.assert_called_once()
-                    project, names, _, groups, usage = picker.call_args.args
-                    self.assertEqual(project, "workspace")
-                    self.assertEqual(names, ["java", "maven"] if extra else [])
-                    self.assertEqual(groups, sb.load_groups(config))
-                    self.assertEqual(usage, {})
+[java]
+include = ["maven"]
+env = { JAVA = "on" }
+[maven]
+env = { MAVEN = "on" }
+""")
+        self.enterContext(patch.dict(os.environ, {"XDG_STATE_HOME": str(directory)}))
+        self.enterContext(patch.object(sb.sys.stdin, "isatty", return_value=True))
+        self.enterContext(patch.object(sb.sys.stdout, "isatty", return_value=True))
+        self.enterContext(patch.object(sb, "image_cached", return_value=True))
+        self.enterContext(patch.object(sb.shutil, "which", return_value="/path/to/msb"))
+        self.execute = self.enterContext(patch.object(sb.os, "execvpe"))
+
+    def launch(self, keys, *args):
+        output = DummyOutput()
+        self.rendered = io.StringIO()
+        output.write = self.rendered.write
+        with create_pipe_input() as terminal, create_app_session(input=terminal, output=output):
+            terminal.send_text(keys)
+            terminal.close()
+            sb.main(["--config", str(self.config), *args])
+        return self.execute.call_args.args[1]
+
+    def test_includes_are_independently_removable_and_replayed_in_order(self):
+        command = self.launch("doc mav \r", "-s", "--java")
+        self.assertIn("[x] docker", self.rendered.getvalue())
+        self.assertIn("[x] base", self.rendered.getvalue())
+        self.assertNotIn("[x] default", self.rendered.getvalue())
+        self.assertIn("BASE=on", command)
+        self.assertIn("JAVA=on", command)
+        self.assertIn("ORDER=default", command)
+        self.assertNotIn("DOCKER=on", command)
+        self.assertNotIn("MAVEN=on", command)
+        self.assertEqual(self.launch("\r", "-s"), command)
+        self.assertEqual(self.launch("\r", "-i", "--java"), command)
+
+    def test_empty_selection_survives_new_includes(self):
+        command = self.launch("base doc \r", "-s")
+        self.assertNotIn("BASE=on", command)
+        self.assertNotIn("DOCKER=on", command)
+        self.config.write_text(self.config.read_text().replace('["base"]', '["maven"]'))
+        self.assertEqual(self.launch("\r", "-s"), command)
 
 
 @unittest.skipIf(create_pipe_input is None, "Prompt Toolkit is not installed")
@@ -96,17 +117,15 @@ class PickerTests(unittest.TestCase):
         self.assertEqual(self.startup("\x1b[200~new-project\x1b[201~\r", None, {}),
                          ("new-project", []))
 
-    def test_preselected_group_shows_all_includes_checked(self):
+    def test_selecting_a_group_adds_its_includes_only_once(self):
         groups = {"web": {"include": ["npm"]}, "npm": {"include": ["node"]}, "node": {}}
-        rendered = io.StringIO()
-        self.assertEqual(self.pick("\r", ["web"], groups=groups, rendered=rendered), ["web"])
-        self.assertIn("[x] npm (included)", rendered.getvalue())
-        self.assertIn("[x] node (included)", rendered.getvalue())
+        self.assertEqual(self.pick(" \r", groups=groups), ["node", "npm", "web"])
+        self.assertEqual(self.pick(" j \r", groups=groups), ["node", "web"])
+        self.assertEqual(self.pick("\r", ["web"], groups=groups), ["web"])
 
     def test_included_group_can_stay_selected_on_its_own(self):
         groups = {"web": {"include": ["npm"]}, "npm": {}}
-        # Select web, explicitly select npm, then deselect web.
-        self.assertEqual(self.pick(" j k \r", groups=groups), ["npm"])
+        self.assertEqual(self.pick("  \r", groups=groups), ["npm"])
 
     def test_usage_orders_full_and_filtered_lists(self):
         usage = {"circleci": 8, "python-3": 3, "python": 1}

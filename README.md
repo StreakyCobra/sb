@@ -65,8 +65,9 @@ project name. If the current folder is the only project path, it also tries
 the name before the first `--`. For example, `swan-lake-infra--implement-probes`
 starts with the groups for `swan-lake-infra` until it has its own saved selection.
 
-The picker hides `[default]` and every group it includes, even through other
-groups. These groups always apply.
+`[default]` always applies. When there is no saved selection, the picker selects
+the groups that `[default]` includes, including nested groups. You can turn off
+any of these groups.
 
 - Use the arrow keys or `j` and `k` to move.
 - Type other characters to filter by letters in order. For example, `pythn` matches
@@ -75,20 +76,25 @@ groups. These groups always apply.
 - Press Backspace to clear the entire search. Checked groups stay checked while you search.
 - Press Enter to launch, or Esc to cancel.
 
-When you check a group, the picker also checks its included groups and marks them as `(included)`.
-Press Space on an included group to keep it checked on its own.
+When you select a new group, the picker also selects its included groups.
+Turning off a group leaves the other selections unchanged. For example, you
+can select `web` and then turn off `npm`.
+
+The picker and `sb -i` reuse the exact selection and order from the last launch,
+even if you change `include` in the configuration. Changes to the settings
+inside a selected group still apply. `sb` skips groups you delete from the file.
 
 With `--no-picker` or redirected input or output, `sb` uses the saved or
-default project name and the group flags. Groups you select directly apply in
-selection order, with their includes first. Flagged groups apply last, in flag order.
+default project name. It starts with the configured defaults and adds the
+group flags in order. Included groups apply before the group that includes them.
 
 `--ephemeral` works like `--no-picker` and leaves the state database unchanged.
 You cannot combine `--ephemeral` with `-i`.
 
-The picker lists the most-used groups first, even during a search. `sb` counts
-each group you select directly once per `msb` launch. It also saves that
-selection, even if it is empty. Launches with `--no-picker` count. Canceling
-or using `--debug` leaves the saved state unchanged. Each configuration file
+The picker lists the most-used groups first, even during a search. Each launch
+from a picker counts each selected group once. Without a picker, only groups
+named by flags count. `sb` saves the selection even if it is empty.
+Canceling or using `--debug` leaves the saved state unchanged. Each configuration file
 has its own state in `$XDG_STATE_HOME/sb/state.sqlite3` (default:
 `~/.local/state/sb/state.sqlite3`).
 
