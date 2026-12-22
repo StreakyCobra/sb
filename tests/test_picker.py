@@ -58,6 +58,7 @@ env = { MAVEN = "on" }
         self.assertIn("[x] docker", self.rendered.getvalue())
         self.assertIn("[x] base", self.rendered.getvalue())
         self.assertNotIn("[x] default", self.rendered.getvalue())
+        self.assertIn("Ctrl+R", self.rendered.getvalue())
         self.assertIn("BASE=on", command)
         self.assertIn("JAVA=on", command)
         self.assertIn("ORDER=default", command)
@@ -66,11 +67,22 @@ env = { MAVEN = "on" }
         self.assertEqual(self.launch("\r", "-s"), command)
         self.assertEqual(self.launch("\r", "-i", "--java"), command)
 
-    def test_empty_selection_survives_new_includes(self):
+    def test_empty_selection_survives_new_includes_until_reset(self):
         command = self.launch("base doc \r", "-s")
         self.assertNotIn("BASE=on", command)
         self.assertNotIn("DOCKER=on", command)
         self.config.write_text(self.config.read_text().replace('["base"]', '["maven"]'))
+        self.assertEqual(self.launch("\r", "-s"), command)
+        reset = self.launch("nothing\x12\r", "-s", "--java")
+        self.assertIn("MAVEN=on", reset)
+        self.assertNotIn("JAVA=on", reset)
+        self.assertEqual(self.launch("\r", "-s"), reset)
+
+    def test_cancel_after_reset_keeps_saved_selection(self):
+        command = self.launch("doc \r", "-s")
+        with self.assertRaises(SystemExit) as cancelled:
+            self.launch("\x12\x03", "-s")
+        self.assertEqual(cancelled.exception.code, 130)
         self.assertEqual(self.launch("\r", "-s"), command)
 
 
@@ -126,6 +138,9 @@ class PickerTests(unittest.TestCase):
     def test_included_group_can_stay_selected_on_its_own(self):
         groups = {"web": {"include": ["npm"]}, "npm": {}}
         self.assertEqual(self.pick("  \r", groups=groups), ["npm"])
+
+    def test_reset_without_defaults_clears_groups_and_search(self):
+        self.assertEqual(self.pick("zzz\x12 \r", ["python"]), ["java"])
 
     def test_usage_orders_full_and_filtered_lists(self):
         usage = {"circleci": 8, "python-3": 3, "python": 1}

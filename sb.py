@@ -858,6 +858,12 @@ def pick_startup(project, names, preselect, groups, usage):
             query = ""
             choices.show_matches(names, keep_focus=True)
 
+    @keys.add("c-r", filter=group_focused, eager=True)
+    def reset_groups(event):
+        nonlocal query
+        query = ""
+        choices.preselect(resolve(groups, []))
+
     @keys.add("enter", eager=True)
     def confirm(event):
         accept_project_name()
@@ -879,7 +885,7 @@ def pick_startup(project, names, preselect, groups, usage):
     if choices is not None:
         title = "Select groups ([default] always applies)" if DEFAULT_GROUP in groups else "Select groups"
         rows += [
-            Label(title),
+            Label(f"{title}   Ctrl+R: reset to defaults"),
             Label(lambda: f"Search: {query}" if query else "Type to search. Backspace clears the search."),
             choices,
         ]

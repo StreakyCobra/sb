@@ -74,6 +74,8 @@ any of these groups.
   `python`. Use `J` or `K` to search for those letters.
 - Press Space to toggle the highlighted group and clear the search.
 - Press Backspace to clear the entire search. Checked groups stay checked while you search.
+- Press Ctrl+R in the group list to restore the current `[default]` selection.
+  This clears the search and any extra selections, including group flags.
 - Press Enter to launch, or Esc to cancel.
 
 When you select a new group, the picker also selects its included groups.
